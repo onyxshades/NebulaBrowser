@@ -1,45 +1,33 @@
 # NebulaBrowser
 
-Nebula is a modern browser shell powered by Microsoft Edge WebView2, with:
+Nebula is a modern Chromium browser shell for Windows with a compact gaming-inspired interface:
 
-- Tabs, address/search bar, back, forward, reload and stop
-- Chromium downloads and popups
-- Built-in history and bookmark storage
-- Incognito session mode
-- Automatic Bing search for non-URL queries
-- A C++ native helper for URL normalization and navigation scoring
-- A dependency-free Python assistant service for local suggestions and health checks
+- Dark, high-density tab and navigation layout
+- WebView2/Chromium page rendering
+- Tabs, popup handling and downloads
+- Search or direct navigation from the address bar
+- Back, forward, reload and developer tools
+- Temporary profile mode
+- Local bookmark and history storage
+- C++ URL helper and optional Python suggestion service
 
-## Build (Windows)
+## Build
 
-1. Install the [.NET 8 SDK](https://dotnet.microsoft.com/) and Visual Studio C++ build tools.
-2. Build the native library:
+Requires Windows, Visual Studio C++ build tools, CMake and the .NET 8 SDK.
 
 ```powershell
-cmake -S native -B build/native
+cmake -S native -B build/native -A x64
 cmake --build build/native --config Release
-copy build/native/Release/Nebula.Native.dll src/NebulaApp/bin/Debug/net8.0-windows/
-```
-
-3. Run Nebula:
-
-```powershell
+copy build/native/Release/Nebula.Native.dll src/NebulaApp/bin/Release/net8.0-windows/
 dotnet run --project src/NebulaApp/NebulaApp.csproj
 ```
 
-The Python service is optional:
+The interface is an original Nebula design inspired by the style of modern gaming browsers. It is not affiliated with Opera GX or any other browser vendor.
 
-```powershell
-python python/nebula_service.py
-```
+## Stack
 
-The browser can be run without WebView2 Runtime if Microsoft Edge is already installed.
-
-## Project layout
-
-- `src/NebulaApp` - C# WPF browser shell
-- `native` - C++17 native helper library
-- `python` - Python local assistant HTTP service
-- `NebulaBrowser.sln` - Visual Studio solution
+- C# / WPF / WebView2
+- C++17 native URL helper
+- Python 3 local assistant
 
 MIT licensed.

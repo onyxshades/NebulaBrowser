@@ -1,61 +1,105 @@
 <Window x:Class="NebulaApp.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Nebula Browser" Height="720" Width="1180"
-        MinHeight="500" MinWidth="760"
+        Title="Nebula Browser" Height="760" Width="1200"
+        MinHeight="540" MinWidth="820"
         WindowStartupLocation="CenterScreen"
-        Background="#15172B">
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="24" />
-        </Grid.RowDefinitions>
+        WindowStyle="None"
+        AllowsTransparency="False"
+        ResizeMode="CanResize"
+        Background="#090B10">
 
-        <Border Grid.Row="0" Background="#1E2038" Padding="8">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="10" />
+    </WindowChrome.WindowChrome>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="72" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Browser rail -->
+        <Border Grid.Column="0" Background="#10131B" BorderBrush="#252936" BorderThickness="0,0,1,0">
             <Grid>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="34" />
-                    <RowDefinition Height="44" />
+                    <RowDefinition Height="72" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <DockPanel Grid.Row="0">
-                    <TextBlock Text="◆  NEBULA" Foreground="#AFA4FF" FontWeight="Bold"
-                               VerticalAlignment="Center" Margin="4,0,14,0" DockPanel.Dock="Left" />
-                    <TabControl x:Name="Tabs" Background="Transparent" BorderThickness="0"
-                                SelectionChanged="Tabs_SelectionChanged" />
-                    <Button x:Name="NewTabButton" Content="＋" Width="34" Height="30"
-                            Margin="6,0,0,0" Click="NewTabButton_Click"
-                            Background="#2A2D4D" Foreground="White" BorderThickness="0" />
-                </DockPanel>
+                <Border Grid.Row="0" Margin="12" Width="48" Height="48" CornerRadius="14" Background="#FF4D7A">
+                    <TextBlock Text="N" Foreground="White" FontSize="25" FontWeight="Black"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
 
-                <DockPanel Grid.Row="1" Margin="0,6,0,0">
-                    <Button Content="‹" ToolTip="Back" Width="38" Height="38" Margin="0,0,4,0"
-                            Click="Back_Click" Background="#252842" Foreground="White" BorderThickness="0" />
-                    <Button Content="›" ToolTip="Forward" Width="38" Height="38" Margin="0,0,4,0"
-                            Click="Forward_Click" Background="#252842" Foreground="White" BorderThickness="0" />
-                    <Button Content="⟳" ToolTip="Reload" Width="38" Height="38" Margin="0,0,4,0"
-                            Click="Reload_Click" Background="#252842" Foreground="White" BorderThickness="0" />
-                    <Button Content="☆" ToolTip="Bookmark" Width="38" Height="38" Margin="4,0,4,0"
-                            Click="Bookmark_Click" Background="#252842" Foreground="White" BorderThickness="0" />
-                    <Button Content="◉" ToolTip="DevTools" Width="38" Height="38" Margin="0,0,6,0"
-                            Click="DevTools_Click" Background="#252842" Foreground="White" BorderThickness="0" />
-                    <Button Content="Incognito" ToolTip="Open a temporary browser profile"
-                            Width="82" Height="38" Margin="0,0,6,0"
-                            Click="Incognito_Click" Background="#4A3D73" Foreground="White" BorderThickness="0" />
-                    <TextBox x:Name="AddressBar" Height="38" VerticalContentAlignment="Center"
-                             Padding="12,0" BorderThickness="0" FontSize="14"
-                             KeyDown="AddressBar_KeyDown" />
-                </DockPanel>
+                <StackPanel Grid.Row="1">
+                    <Button Content="⌂" Style="{StaticResource RailButtonStyle}" ToolTip="Start page" Click="Home_Click" />
+                    <Button Content="☆" Style="{StaticResource RailButtonStyle}" ToolTip="Bookmarks" Click="Bookmark_Click" />
+                    <Button Content="◷" Style="{StaticResource RailButtonStyle}" ToolTip="History" />
+                    <Button Content="↓" Style="{StaticResource RailButtonStyle}" ToolTip="Downloads" />
+                </StackPanel>
+
+                <Button Grid.Row="3" Content="⚙" Style="{StaticResource RailButtonStyle}" Margin="0,0,0,14" ToolTip="Settings" />
             </Grid>
         </Border>
 
-        <Border Grid.Row="1" Background="White">
-            <Grid x:Name="BrowserHost" />
-        </Border>
+        <!-- Main shell -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="44" />
+                <RowDefinition Height="48" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
 
-        <Border Grid.Row="2" Background="#1A1C31">
-            <TextBlock x:Name="StatusText" Foreground="#BFC3DD" VerticalAlignment="Center" Margin="10,0" />
-        </Border>
+            <!-- Window title / tabs -->
+            <Border Grid.Row="0" Background="#10131B" BorderBrush="#252936" BorderThickness="0,0,0,1"
+                    MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,6,0">
+                        <Button Content="—" Style="{StaticResource CaptionButtonStyle}" Click="Minimize_Click" />
+                        <Button Content="□" Style="{StaticResource CaptionButtonStyle}" Click="Maximize_Click" />
+                        <Button Content="×" Style="{StaticResource CloseButtonStyle}" Click="Close_Click" />
+                    </StackPanel>
+
+                    <Button Content="＋" Width="38" Height="32" Margin="8,6,4,6"
+                            DockPanel.Dock="Right" Click="NewTabButton_Click"
+                            Background="#1A1E29" Foreground="#DDE1EA" BorderThickness="0" FontSize="18" />
+                    <Button Content="×" Width="32" Height="32" Margin="2,6,2,6"
+                            DockPanel.Dock="Right" Click="CloseTab_Click"
+                            Background="#1A1E29" Foreground="#DDE1EA" BorderThickness="0" FontSize="15" />
+
+                    <TabControl x:Name="Tabs" Margin="6,5,0,0" Height="39"
+                                Background="Transparent" BorderThickness="0"
+                                SelectionChanged="Tabs_SelectionChanged" />
+                </DockPanel>
+            </Border>
+
+            <!-- Address bar -->
+            <Border Grid.Row="1" Background="#161922" BorderBrush="#252936" BorderThickness="0,0,0,1">
+                <DockPanel Margin="10,7">
+                    <Button Content="‹" Style="{StaticResource ToolButtonStyle}" Click="Back_Click" />
+                    <Button Content="›" Style="{StaticResource ToolButtonStyle}" Click="Forward_Click" />
+                    <Button Content="↻" Style="{StaticResource ToolButtonStyle}" Click="Reload_Click" />
+
+                    <Button DockPanel.Dock="Right" Content="◉" Style="{StaticResource ToolButtonStyle}" Click="DevTools_Click" ToolTip="Developer tools" />
+                    <Button DockPanel.Dock="Right" Content="○" Style="{StaticResource ToolButtonStyle}" Click="Incognito_Click" ToolTip="Temporary profile" />
+
+                    <Border Height="34" CornerRadius="17" Background="#20232F" BorderBrush="#343849" BorderThickness="1">
+                        <DockPanel Margin="12,0,8,0">
+                            <Ellipse Width="7" Height="7" Fill="#6CE5A7" DockPanel.Dock="Left" Margin="0,0,9,0" />
+                            <TextBox x:Name="AddressBar" VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                     Height="32" Background="Transparent" Foreground="#F1F3F8"
+                                     BorderThickness="0" CaretBrush="White" FontSize="13"
+                                     KeyDown="AddressBar_KeyDown" />
+                        </DockPanel>
+                    </Border>
+                </DockPanel>
+            </Border>
+
+            <!-- Web content -->
+            <Grid Grid.Row="2" x:Name="BrowserHost" Background="#090B10" />
+        </Grid>
     </Grid>
 </Window>
