@@ -233,8 +233,15 @@ public partial class MainWindow : Window
     private void ApplyTheme()
     {
         var light = string.Equals(_preferences.Theme, "light", StringComparison.OrdinalIgnoreCase);
-        Background = light ? System.Windows.Media.Brushes #F2F4F8 : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(9, 11, 16));
-        SettingsPanel.Background = light ? System.Windows.Media.Brushes #F2F4F8 : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(9, 11, 16));
+        var background = light
+            ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(242, 244, 248))
+            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(9, 11, 16));
+        Background = background;
+        RootGrid.Background = background;
+        SettingsPanel.Background = background;
+        HistoryPanel.Background = background;
+        BookmarksPanel.Background = background;
+        ShortcutsPanel.Background = background;
     }
 
     private void ApplyPreferencesToControls()
@@ -302,22 +309,26 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
-        switch (e.Key)
+        var modifiers = Keyboard.Modifiers;
+        if ((modifiers & ModifierKeys.Control) != 0)
         {
-            case Key.L: AddressBar.Focus(); AddressBar.SelectAll(); e.Handled = true; break;
-            case Key.T: NewTab(); e.Handled = true; break;
-            case Key.W: CloseTab_Click(this, new RoutedEventArgs()); e.Handled = true; break;
-            case Key.R: ActiveBrowser()?.Reload(); e.Handled = true; break;
-            case Key.H: History_Click(this, new RoutedEventArgs()); e.Handled = true; break;
-            case Key.D: Bookmark_Click(this, new RoutedEventArgs()); e.Handled = true; break;
+            switch (e.Key)
+            {
+                case Key.L: AddressBar.Focus(); AddressBar.SelectAll(); e.Handled = true; break;
+                case Key.T: NewTab(); e.Handled = true; break;
+                case Key.W: CloseTab_Click(this, new RoutedEventArgs()); e.Handled = true; break;
+                case Key.R: ActiveBrowser()?.Reload(); e.Handled = true; break;
+                case Key.H: History_Click(this, new RoutedEventArgs()); e.Handled = true; break;
+                case Key.D: Bookmark_Click(this, new RoutedEventArgs()); e.Handled = true; break;
+            }
         }
-        if (e.Key == Key.Left && (Keyboard.Modifiers & ModifierKeys.Alt) != 0 && ActiveBrowser()?.CanGoBack == true)
+
+        if ((modifiers & ModifierKeys.Alt) != 0 && e.Key == Key.Left && ActiveBrowser()?.CanGoBack == true)
         {
             ActiveBrowser()!.GoBack();
             e.Handled = true;
         }
-        else if (e.Key == Key.Right && (Keyboard.Modifiers & ModifierKeys.Alt) != 0 && ActiveBrowser()?.CanGoForward == true)
+        else if ((modifiers & ModifierKeys.Alt) != 0 && e.Key == Key.Right && ActiveBrowser()?.CanGoForward == true)
         {
             ActiveBrowser()!.GoForward();
             e.Handled = true;
