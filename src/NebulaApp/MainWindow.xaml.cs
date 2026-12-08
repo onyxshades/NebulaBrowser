@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     {
         var browser = new WebView2
         {
-            DefaultBackgroundColor = System.Windows.Media.Color.FromRgb(20, 22, 41)
+            DefaultBackgroundColor = System.Drawing.Color.FromArgb(20, 22, 41)
         };
 
         var tab = new TabItem
