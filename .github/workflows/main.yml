@@ -1,0 +1,59 @@
+name: Build Nebula
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore NebulaBrowser.sln
+
+      - name: Build C++ native library
+        shell: pwsh
+        run: |
+          cmake -S native -B build/native -A x64
+          cmake --build build/native --config Release
+
+      - name: Build C# application
+        shell: pwsh
+        run: dotnet build NebulaBrowser.sln --configuration Release --no-restore
+
+      - name: Copy native library
+        shell: pwsh
+        run: |
+          $nativeDll = Get-ChildItem build/native -Recurse -Filter "Nebula.Native.dll" |
+            Select-Object -First 1
+          $destination = "src/NebulaApp/bin/Release/net8.0-windows"
+
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+          Copy-Item $nativeDll.FullName $destination
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Test Python service
+        working-directory: python
+        run: python -m unittest test_nebula_service.py
+
+      - name: Upload application
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nebula-Windows
+          path: |
+            src/NebulaApp/bin/Release/net8.0-windows/**
+          if-no-files-found: error
