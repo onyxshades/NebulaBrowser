@@ -1,19 +1,20 @@
 # NebulaBrowser
 
-Nebula is a modern Chromium browser shell for Windows with a compact gaming-inspired interface:
+Nebula is an original dark gaming-inspired browser shell for Windows.
 
-- Dark, high-density tab and navigation layout
-- WebView2/Chromium page rendering
-- Tabs, popup handling and downloads
-- Search or direct navigation from the address bar
-- Back, forward, reload and developer tools
-- Temporary profile mode
-- Local bookmark and history storage
-- C++ URL helper and optional Python suggestion service
+## Features
+
+- High-density tabbed WebView2 interface
+- Custom Nebula navigation rail
+- Search engine selection
+- JavaScript and developer tools controls
+- Clearable history
+- `nebula://settings` and `nebula://history` pages
+- Original SVG brand asset in `assets/nebula-logo.svg`
+- C++ native address helper
+- Optional Python assistant service
 
 ## Build
-
-Requires Windows, Visual Studio C++ build tools, CMake and the .NET 8 SDK.
 
 ```powershell
 cmake -S native -B build/native -A x64
@@ -21,13 +22,5 @@ cmake --build build/native --config Release
 copy build/native/Release/Nebula.Native.dll src/NebulaApp/bin/Release/net8.0-windows/
 dotnet run --project src/NebulaApp/NebulaApp.csproj
 ```
-
-The interface is an original Nebula design inspired by the style of modern gaming browsers. It is not affiliated with Opera GX or any other browser vendor.
-
-## Stack
-
-- C# / WPF / WebView2
-- C++17 native URL helper
-- Python 3 local assistant
 
 MIT licensed.
