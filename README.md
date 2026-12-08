@@ -1,26 +1,40 @@
 # NebulaBrowser
 
-Nebula is an original dark gaming-inspired browser shell for Windows.
+Nebula is a Windows browser shell built with C#, WPF, and WebView2, with supporting C++ and Python components.
 
-## Features
+## Included
 
-- High-density tabbed WebView2 interface
-- Custom Nebula navigation rail
-- Search engine selection
-- JavaScript and developer tools controls
-- Clearable history
-- `nebula://settings` and `nebula://history` pages
-- Original SVG brand asset in `assets/nebula-logo.svg`
-- C++ native address helper
-- Optional Python assistant service
+- Custom dark browser chrome with tabs, navigation rail, downloads-folder shortcut, and status area
+- WebView2 tab creation, popup-to-tab handling, bookmarks, downloads and history
+- Persistent home page, search engine, JavaScript, developer-tools and appearance preferences
+- Built-in routes: `nebula://settings`, `nebula://history`, `nebula://bookmarks`, `nebula://shortcuts`
+- Keyboard shortcuts for common browser actions
+- SVG logo in `assets/nebula-logo.svg`
+- C++17 native helper and optional local Python assistant
 
-## Build
+## Build on Windows
+
+Install .NET 8 SDK, CMake, and Visual Studio C++ build tools. Ensure the WebView2 Runtime is installed.
 
 ```powershell
 cmake -S native -B build/native -A x64
 cmake --build build/native --config Release
-copy build/native/Release/Nebula.Native.dll src/NebulaApp/bin/Release/net8.0-windows/
+dotnet restore NebulaBrowser.sln
+dotnet build NebulaBrowser.sln --configuration Release
+```
+
+Run the WPF app with:
+
+```powershell
 dotnet run --project src/NebulaApp/NebulaApp.csproj
 ```
+
+The Python assistant service is optional: `python python/nebula_service.py`.
+
+## Documentation
+
+- [Features and internal pages](docs/features.md)
+- [Architecture](docs/architecture.md)
+- [Keyboard shortcuts](docs/shortcuts.md)
 
 MIT licensed.

@@ -1,28 +1,35 @@
 using System.IO;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
+using NebulaApp.Models;
+using NebulaApp.Services;
 
 namespace NebulaApp;
 
 public partial class MainWindow : Window
 {
-    private readonly string _homePage = "https://www.google.com";
     private readonly string _profileFolder;
     private readonly string _stateFolder;
-    private string _searchEngine = "https://www.google.com/search?q=";
+    private readonly BrowserDataStore _dataStore;
+    private readonly PreferencesStore _preferencesStore;
+    private BrowserPreferences _preferences;
+    private bool _loadingPreferences;
 
     public MainWindow()
     {
         InitializeComponent();
-        _profileFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NebulaBrowser", "Profiles");
         _stateFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NebulaBrowser");
-        Directory.CreateDirectory(_profileFolder);
+        _profileFolder = Path.Combine(_stateFolder, "Profiles");
         Directory.CreateDirectory(_stateFolder);
-        LoadSettings();
+        Directory.CreateDirectory(_profileFolder);
+        _dataStore = new BrowserDataStore(_stateFolder);
+        _preferencesStore = new PreferencesStore(_stateFolder);
+        _preferences = _preferencesStore.Load();
+        ApplyPreferencesToControls();
+        ApplyTheme();
         NewTab();
     }
 
@@ -32,250 +39,288 @@ public partial class MainWindow : Window
         var tab = new TabItem { Header = "New Tab", Tag = browser, Style = FindResource("NebulaTabStyle") as Style };
         Tabs.Items.Add(tab);
         Tabs.SelectedItem = tab;
+        ShowBrowserPage();
 
-        await InitializeBrowserAsync(browser);
-
-        browser.CoreWebView2.SourceChanged += (_, __) =>
+        try
         {
-            if (Tabs.SelectedItem == tab)
+            await InitializeBrowserAsync(browser);
+            browser.CoreWebView2.DocumentTitleChanged += (_, _) =>
+                tab.Header = string.IsNullOrWhiteSpace(browser.CoreWebView2.DocumentTitle) ? "New Tab" : browser.CoreWebView2.DocumentTitle;
+            browser.CoreWebView2.SourceChanged += (_, _) =>
             {
-                AddressBar.Text = browser.Source?.ToString() ?? "";
-                SettingsPanel.Visibility = Visibility.Collapsed;
-                BrowserHost.Visibility = Visibility.Visible;
-            }
-        };
-        browser.CoreWebView2.DocumentTitleChanged += (_, __) =>
-            tab.Header = string.IsNullOrWhiteSpace(browser.CoreWebView2.DocumentTitle) ? "New Tab" : browser.CoreWebView2.DocumentTitle;
-        browser.CoreWebView2.NewWindowRequested += (_, e) => { e.Handled = true; NewTab(e.Uri); };
-        browser.CoreWebView2.NavigationStarting += (_, e) => RecordHistory(e.Uri);
-
-        browser.CoreWebView2.Navigate(url ?? _homePage);
-        ShowActiveBrowser();
+                if (Tabs.SelectedItem == tab) AddressBar.Text = browser.Source?.ToString() ?? string.Empty;
+            };
+            browser.CoreWebView2.NavigationStarting += (_, e) => RecordHistory(e.Uri);
+            browser.CoreWebView2.DownloadStarting += (_, e) =>
+            {
+                StatusText.Text = $"Downloading: {Path.GetFileName(e.DownloadOperation.ResultFilePath)}";
+            };
+            browser.CoreWebView2.NewWindowRequested += (_, e) =>
+            {
+                e.Handled = true;
+                NewTab(e.Uri);
+            };
+            browser.CoreWebView2.Navigate(url ?? _preferences.HomePage);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Could not initialize browser: " + ex.Message;
+            tab.Header = "Browser unavailable";
+        }
     }
 
-    private async System.Threading.Tasks.Task InitializeBrowserAsync(WebView2 browser)
+    private async Task InitializeBrowserAsync(WebView2 browser)
     {
         var environment = await CoreWebView2Environment.CreateAsync(null, _profileFolder);
         await browser.EnsureCoreWebView2Async(environment);
         browser.CoreWebView2.Settings.IsStatusBarEnabled = false;
-        browser.CoreWebView2.Settings.AreDevToolsEnabled = DeveloperToolsToggle?.IsChecked == true;
-        browser.CoreWebView2.Settings.IsScriptEnabled = JavaScriptToggle?.IsChecked == true;
         browser.CoreWebView2.Settings.IsBuiltInErrorPageEnabled = true;
+        browser.CoreWebView2.Settings.IsScriptEnabled = _preferences.JavaScriptEnabled;
+        browser.CoreWebView2.Settings.AreDevToolsEnabled = _preferences.DeveloperToolsEnabled;
     }
 
     private WebView2? ActiveBrowser() => Tabs.SelectedItem is TabItem tab ? tab.Tag as WebView2 : null;
 
-    private void ShowActiveBrowser()
+    private void ShowBrowserPage()
     {
+        SettingsPanel.Visibility = Visibility.Collapsed;
+        HistoryPanel.Visibility = Visibility.Collapsed;
+        BookmarksPanel.Visibility = Visibility.Collapsed;
+        ShortcutsPanel.Visibility = Visibility.Collapsed;
+        BrowserHost.Visibility = Visibility.Visible;
         BrowserHost.Children.Clear();
         if (ActiveBrowser() is WebView2 browser) BrowserHost.Children.Add(browser);
     }
 
+    private void ShowInternalPage(InternalPage page)
+    {
+        BrowserHost.Visibility = Visibility.Collapsed;
+        SettingsPanel.Visibility = page == InternalPage.Settings ? Visibility.Visible : Visibility.Collapsed;
+        HistoryPanel.Visibility = page == InternalPage.History ? Visibility.Visible : Visibility.Collapsed;
+        BookmarksPanel.Visibility = page == InternalPage.Bookmarks ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutsPanel.Visibility = page == InternalPage.Shortcuts ? Visibility.Visible : Visibility.Collapsed;
+        AddressBar.Text = InternalPageRouter.ToAddress(page);
+        if (page == InternalPage.History) _ = RefreshHistoryAsync();
+        if (page == InternalPage.Bookmarks) _ = RefreshBookmarksAsync();
+    }
+
     private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        ShowActiveBrowser();
-        if (ActiveBrowser()?.CoreWebView2 != null)
-            AddressBar.Text = ActiveBrowser()!.CoreWebView2.Source;
+        if (!IsLoaded) return;
+        ShowBrowserPage();
+        if (ActiveBrowser()?.CoreWebView2 is CoreWebView2 core) AddressBar.Text = core.Source;
     }
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount == 2)
             WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-        else DragMove();
+        else if (e.LeftButton == MouseButtonState.Pressed)
+            DragMove();
     }
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-    private void Maximize_Click(object sender, RoutedEventArgs e) =>
-        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    private void Maximize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
     private void NewTabButton_Click(object sender, RoutedEventArgs e) => NewTab();
-    private void Home_Click(object sender, RoutedEventArgs e) => ActiveBrowser()?.CoreWebView2.Navigate(_homePage);
-    private void Back_Click(object sender, RoutedEventArgs e) { if (ActiveBrowser()?.CanGoBack == true) ActiveBrowser()?.GoBack(); }
-    private void Forward_Click(object sender, RoutedEventArgs e) { if (ActiveBrowser()?.CanGoForward == true) ActiveBrowser()?.GoForward(); }
+    private void Home_Click(object sender, RoutedEventArgs e) => NavigateTo(_preferences.HomePage);
+    private void Back_Click(object sender, RoutedEventArgs e) { if (ActiveBrowser()?.CanGoBack == true) ActiveBrowser()!.GoBack(); }
+    private void Forward_Click(object sender, RoutedEventArgs e) { if (ActiveBrowser()?.CanGoForward == true) ActiveBrowser()!.GoForward(); }
     private void Reload_Click(object sender, RoutedEventArgs e) => ActiveBrowser()?.Reload();
-    private void DevTools_Click(object sender, RoutedEventArgs e) => ActiveBrowser()?.CoreWebView2.OpenDevToolsWindow();
+    private void DevTools_Click(object sender, RoutedEventArgs e) => ActiveBrowser()?.CoreWebView2?.OpenDevToolsWindow();
 
     private void CloseTab_Click(object sender, RoutedEventArgs e)
     {
         if (Tabs.SelectedItem is not TabItem tab) return;
-        (tab.Tag as WebView2)?.Dispose();
+        if (tab.Tag is WebView2 browser)
+        {
+            BrowserHost.Children.Remove(browser);
+            browser.Dispose();
+        }
         Tabs.Items.Remove(tab);
         if (Tabs.Items.Count == 0) NewTab();
     }
 
     private async void Bookmark_Click(object sender, RoutedEventArgs e)
     {
-        var browser = ActiveBrowser();
-        if (browser?.CoreWebView2 == null) return;
-        await StateStore.AddBookmarkAsync(_stateFolder, browser.CoreWebView2.DocumentTitle, browser.CoreWebView2.Source);
-        AddressBar.ToolTip = "Bookmark saved";
+        var core = ActiveBrowser()?.CoreWebView2;
+        if (core == null) return;
+        await _dataStore.AddBookmarkAsync(core.DocumentTitle, core.Source);
+        StatusText.Text = "Bookmark saved";
     }
 
-    private void History_Click(object sender, RoutedEventArgs e)
-    {
-        BrowserHost.Visibility = Visibility.Collapsed;
-        SettingsPanel.Visibility = Visibility.Visible;
-        AddressBar.Text = "nebula://history";
-    }
+    private void History_Click(object sender, RoutedEventArgs e) => ShowInternalPage(InternalPage.History);
+    private void Bookmarks_Click(object sender, RoutedEventArgs e) => ShowInternalPage(InternalPage.Bookmarks);
+    private void Settings_Click(object sender, RoutedEventArgs e) => ShowInternalPage(InternalPage.Settings);
+    private void Shortcuts_Click(object sender, RoutedEventArgs e) => ShowInternalPage(InternalPage.Shortcuts);
 
-    private void Settings_Click(object sender, RoutedEventArgs e)
+    private void Downloads_Click(object sender, RoutedEventArgs e)
     {
-        BrowserHost.Visibility = Visibility.Collapsed;
-        SettingsPanel.Visibility = Visibility.Visible;
-        AddressBar.Text = "nebula://settings";
+        var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        Directory.CreateDirectory(downloads);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = downloads, UseShellExecute = true });
     }
 
     private void AddressBar_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
-        var text = AddressBar.Text.Trim();
-        if (text.Length == 0) return;
-
-        if (text.Equals("nebula://settings", StringComparison.OrdinalIgnoreCase))
+        var address = AddressBar.Text.Trim();
+        if (address.Length == 0) return;
+        if (InternalPageRouter.TryParse(address, out var page))
         {
-            Settings_Click(sender, new RoutedEventArgs());
+            ShowInternalPage(page);
             return;
         }
-        if (text.Equals("nebula://history", StringComparison.OrdinalIgnoreCase))
+        NavigateTo(AddressResolver.Resolve(address, _preferences.SearchEngine));
+    }
+
+    private void NavigateTo(string address)
+    {
+        if (ActiveBrowser()?.CoreWebView2 is not CoreWebView2 core)
         {
-            History_Click(sender, new RoutedEventArgs());
+            NewTab(address);
             return;
         }
-
-        var target = NativeUrl.Normalize(text, _searchEngine);
-        AddressBar.Text = target;
-        if (ActiveBrowser()?.CoreWebView2 != null)
-        {
-            BrowserHost.Visibility = Visibility.Visible;
-            SettingsPanel.Visibility = Visibility.Collapsed;
-            ActiveBrowser()!.CoreWebView2.Navigate(target);
-        }
+        ShowBrowserPage();
+        AddressBar.Text = address;
+        core.Navigate(address);
     }
 
     private void SearchEngineChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (SearchEngineBox.SelectedItem is ComboBoxItem item && item.Tag is string url)
+        if (_loadingPreferences || SearchEngineBox.SelectedItem is not ComboBoxItem item || item.Tag is not string engine) return;
+        _preferences.SearchEngine = engine;
+        SavePreferences();
+    }
+
+    private void SavePreferences_Click(object sender, RoutedEventArgs e)
+    {
+        var home = HomePageBox.Text.Trim();
+        if (!Uri.TryCreate(home, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
-            _searchEngine = url;
-            SaveSettings();
+            StatusText.Text = "Home page must be an http or https address.";
+            return;
+        }
+        _preferences.HomePage = uri.AbsoluteUri;
+        SavePreferences();
+        StatusText.Text = "Preferences saved";
+    }
+
+    private void PreferenceToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingPreferences || _preferences == null) return;
+        _preferences.JavaScriptEnabled = JavaScriptToggle.IsChecked == true;
+        _preferences.DeveloperToolsEnabled = DeveloperToolsToggle.IsChecked == true;
+        foreach (TabItem tab in Tabs.Items)
+        {
+            if (tab.Tag is WebView2 browser && browser.CoreWebView2 is CoreWebView2 core)
+            {
+                core.Settings.IsScriptEnabled = _preferences.JavaScriptEnabled;
+                core.Settings.AreDevToolsEnabled = _preferences.DeveloperToolsEnabled;
+            }
+        }
+        SavePreferences();
+    }
+
+    private void ThemeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingPreferences || ThemeBox.SelectedItem is not ComboBoxItem item || item.Tag is not string theme) return;
+        _preferences.Theme = theme;
+        ApplyTheme();
+        SavePreferences();
+    }
+
+    private void ApplyTheme()
+    {
+        var light = string.Equals(_preferences.Theme, "light", StringComparison.OrdinalIgnoreCase);
+        Background = light ? System.Windows.Media.Brushes #F2F4F8 : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(9, 11, 16));
+        SettingsPanel.Background = light ? System.Windows.Media.Brushes #F2F4F8 : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(9, 11, 16));
+    }
+
+    private void ApplyPreferencesToControls()
+    {
+        _loadingPreferences = true;
+        HomePageBox.Text = _preferences.HomePage;
+        JavaScriptToggle.IsChecked = _preferences.JavaScriptEnabled;
+        DeveloperToolsToggle.IsChecked = _preferences.DeveloperToolsEnabled;
+        SelectComboByTag(SearchEngineBox, _preferences.SearchEngine);
+        SelectComboByTag(ThemeBox, _preferences.Theme);
+        _loadingPreferences = false;
+    }
+
+    private static void SelectComboByTag(ComboBox combo, string tag)
+    {
+        foreach (var item in combo.Items.OfType<ComboBoxItem>())
+        {
+            if (string.Equals(item.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedItem = item;
+                return;
+            }
         }
     }
 
-    private void JavaScriptChanged(object sender, RoutedEventEventArgs e) => ApplyAndSaveSettings();
-    private void DeveloperToolsChanged(object sender, RoutedEventEventArgs e) => ApplyAndSaveSettings();
-
-    private void ApplyAndSaveSettings()
+    private void SavePreferences()
     {
-        foreach (TabItem tab in Tabs.Items)
-        {
-            if (tab.Tag is WebView2 browser && browser.CoreWebView2 != null)
-            {
-                browser.CoreWebView2.Settings.IsScriptEnabled = JavaScriptToggle?.IsChecked == true;
-                browser.CoreWebView2.Settings.AreDevToolsEnabled = DeveloperToolsToggle?.IsChecked == true;
-            }
-        }
-        SaveSettings();
+        try { _preferencesStore.Save(_preferences); }
+        catch (IOException ex) { StatusText.Text = "Could not save preferences: " + ex.Message; }
+    }
+
+    private async Task RefreshHistoryAsync() => HistoryList.ItemsSource = await _dataStore.GetHistoryAsync();
+    private async Task RefreshBookmarksAsync() => BookmarksList.ItemsSource = await _dataStore.GetBookmarksAsync();
+
+    private void HistoryList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (HistoryList.SelectedItem is HistoryEntry entry) NavigateTo(entry.Url);
+    }
+
+    private void BookmarksList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (BookmarksList.SelectedItem is BookmarkEntry entry) NavigateTo(entry.Url);
     }
 
     private async void ClearHistory_Click(object sender, RoutedEventArgs e)
     {
-        var path = Path.Combine(_stateFolder, "history.json");
-        if (File.Exists(path)) await File.WriteAllTextAsync(path, "[]");
-        AddressBar.ToolTip = "History cleared";
+        await _dataStore.ClearHistoryAsync();
+        await RefreshHistoryAsync();
+        StatusText.Text = "Browsing history cleared";
     }
 
-    private void LoadSettings()
+    private async void ClearBookmarks_Click(object sender, RoutedEventArgs e)
     {
-        var path = Path.Combine(_stateFolder, "settings.json");
-        if (!File.Exists(path)) return;
-        try
+        await _dataStore.ClearBookmarksAsync();
+        await RefreshBookmarksAsync();
+        StatusText.Text = "Bookmarks cleared";
+    }
+
+    private void RecordHistory(string address)
+    {
+        if (Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
+            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            _ = _dataStore.AddHistoryAsync(uri.AbsoluteUri);
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
+        switch (e.Key)
         {
-            var json = JsonDocument.Parse(File.ReadAllText(path)).RootElement;
-            _searchEngine = json.TryGetProperty("searchEngine", out var search) ? search.GetString() ?? _searchEngine : _searchEngine;
-            if (JavaScriptToggle != null) JavaScriptToggle.IsChecked = !json.TryGetProperty("javascript", out var js) || js.GetBoolean();
-            if (DeveloperToolsToggle != null) DeveloperToolsToggle.IsChecked = !json.TryGetProperty("developerTools", out var dev) || dev.GetBoolean();
+            case Key.L: AddressBar.Focus(); AddressBar.SelectAll(); e.Handled = true; break;
+            case Key.T: NewTab(); e.Handled = true; break;
+            case Key.W: CloseTab_Click(this, new RoutedEventArgs()); e.Handled = true; break;
+            case Key.R: ActiveBrowser()?.Reload(); e.Handled = true; break;
+            case Key.H: History_Click(this, new RoutedEventArgs()); e.Handled = true; break;
+            case Key.D: Bookmark_Click(this, new RoutedEventArgs()); e.Handled = true; break;
         }
-        catch { }
-    }
-
-    private void SaveSettings()
-    {
-        var settings = new
+        if (e.Key == Key.Left && (Keyboard.Modifiers & ModifierKeys.Alt) != 0 && ActiveBrowser()?.CanGoBack == true)
         {
-            searchEngine = _searchEngine,
-            javascript = JavaScriptToggle?.IsChecked == true,
-            developerTools = DeveloperToolsToggle?.IsChecked == true
-        };
-        File.WriteAllText(Path.Combine(_stateFolder, "settings.json"), JsonSerializer.Serialize(settings));
-    }
-
-    private void RecordHistory(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) return;
-        _ = StateStore.AddHistoryAsync(_stateFolder, uri.AbsoluteUri);
-    }
-}
-
-internal static class NativeUrl
-{
-    [System.Runtime.InteropServices.DllImport("Nebula.Native.dll", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl, CharSet = System.Runtime.InteropServices.CharSet.Ansi)]
-    private static extern IntPtr nebula_normalize_url([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPStr)] string input);
-
-    public static string Normalize(string input, string searchEngine)
-    {
-        try
-        {
-            var pointer = nebula_normalize_url(input);
-            var native = System.Runtime.InteropServices.Marshal.PtrToStringAnsi(pointer);
-            if (!string.IsNullOrWhiteSpace(native) && (native.StartsWith("http", StringComparison.OrdinalIgnoreCase) || native.StartsWith("about:", StringComparison.OrdinalIgnoreCase)))
-                return native;
+            ActiveBrowser()!.GoBack();
+            e.Handled = true;
         }
-        catch (DllNotFoundException) { }
-
-        if (input.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || input.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return input;
-        if (input.Contains('.') && !input.Contains(' ')) return "https://" + input;
-        return searchEngine + Uri.EscapeDataString(input);
-    }
-}
-
-internal sealed record Bookmark(string Title, string Url, DateTimeOffset SavedAt);
-internal sealed record HistoryEntry(string Url, DateTimeOffset VisitedAt);
-
-internal static class StateStore
-{
-    private static readonly SemaphoreSlim Gate = new(1, 1);
-    public static async System.Threading.Tasks.Task AddBookmarkAsync(string folder, string title, string url)
-    {
-        await Gate.WaitAsync();
-        try
+        else if (e.Key == Key.Right && (Keyboard.Modifiers & ModifierKeys.Alt) != 0 && ActiveBrowser()?.CanGoForward == true)
         {
-            var path = Path.Combine(folder, "bookmarks.json");
-            var entries = await ReadJsonAsync<Bookmark>(path);
-            entries.RemoveAll(x => x.Url == url);
-            entries.Insert(0, new Bookmark(title, url, DateTimeOffset.UtcNow));
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(entries));
+            ActiveBrowser()!.GoForward();
+            e.Handled = true;
         }
-        finally { Gate.Release(); }
-    }
-    public static async System.Threading.Tasks.Task AddHistoryAsync(string folder, string url)
-    {
-        await Gate.WaitAsync();
-        try
-        {
-            var path = Path.Combine(folder, "history.json");
-            var entries = await ReadJsonAsync<HistoryEntry>(path);
-            entries.Insert(0, new HistoryEntry(url, DateTimeOffset.UtcNow));
-            if (entries.Count > 1000) entries.RemoveRange(1000, entries.Count - 1000);
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(entries));
-        }
-        finally { Gate.Release(); }
-    }
-    private static async System.Threading.Tasks.Task<List<T>> ReadJsonAsync<T>(string path)
-    {
-        if (!File.Exists(path)) return new List<T>();
-        await using var stream = File.OpenRead(path);
-        return await JsonSerializer.DeserializeAsync<List<T>>(stream) ?? new List<T>();
     }
 }
