@@ -1,0 +1,10 @@
+<Application x:Class="NebulaApp.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             StartupUri="MainWindow.xaml">
+    <Application.Resources>
+        <SolidColorBrush x:Key="NebulaBrush" Color="#15172B" />
+        <SolidColorBrush x:Key="PanelBrush" Color="#1E2038" />
+        <SolidColorBrush x:Key="AccentBrush" Color="#806CF7" />
+    </Application.Resources>
+</Application>
